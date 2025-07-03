@@ -18,6 +18,8 @@ COPY --from=build /app/jre /usr/jre/
 COPY target/uptime-rescue-*.jar /app/app.jar
 
 WORKDIR /app
+USER 1000:1000
+
 ENV LANG=C.UTF-8 TZ=Europe/Bratislava JAVA_HOME=/usr/jre PATH=$PATH:/usr/jre/bin
 EXPOSE 8080
 CMD ["java", "-jar", "app.jar"]
