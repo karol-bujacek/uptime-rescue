@@ -6,8 +6,12 @@ import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
+import io.micronaut.scheduling.TaskExecutors;
+import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,8 +20,13 @@ import org.slf4j.LoggerFactory;
 public class ExecProcess {
 
     private final static Logger LOGGER = LoggerFactory.getLogger("exec");
+    private final ExecutorService ioExecutor;
 
     public static final boolean IS_WINDOWS = System.getProperty("os.name").toLowerCase().startsWith("windows");
+
+    public ExecProcess(@Named(TaskExecutors.IO)ExecutorService ioExecutor) {
+        this.ioExecutor = ioExecutor;
+    }
 
     public String execBuilder(File workDir, List<String> arguments){
         StringBuilder out = new StringBuilder();
@@ -41,26 +50,42 @@ public class ExecProcess {
             builder.redirectOutput(ProcessBuilder.Redirect.PIPE);
             builder.redirectError(ProcessBuilder.Redirect.PIPE);
             p = builder.start();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                while (true) {
-                    String l = br.readLine();
-                    if (l == null)
-                        break;
-                    if (consumer != null) {
-                        consumer.accept(l);
-                    } else {
-                        LOGGER.debug(l);
+
+            final Process process = p;
+
+            CompletableFuture<Void> stdoutFuture = CompletableFuture.runAsync(() -> {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                    while (true) {
+
+                        String l = br.readLine();
+                        if (l == null)
+                            break;
+                        if (consumer != null) {
+                            consumer.accept(l);
+                        } else {
+                            LOGGER.debug(l);
+                        }
                     }
+                } catch (Exception e) {
+                    LOGGER.error("Error reading stdout", e);
                 }
-            }
-            try (BufferedReader br2 = new BufferedReader(new InputStreamReader(p.getErrorStream()))) {
-                while (true) {
-                    String l = br2.readLine();
-                    if (l == null)
-                        break;
-                    LOGGER.info("stderr: {}", l);
+            }, ioExecutor);
+
+            CompletableFuture<Void> stderrFuture = CompletableFuture.runAsync(() -> {
+                try (BufferedReader br2 = new BufferedReader(new InputStreamReader(process.getErrorStream()))) {
+                    while (true) {
+                        String l = br2.readLine();
+                        if (l == null)
+                            break;
+                        LOGGER.info("stderr: {}", l);
+                    }
+                } catch (Exception e) {
+                    LOGGER.error("Error reading stderr", e);
                 }
-            }
+            }, ioExecutor);
+
+            CompletableFuture.allOf(stdoutFuture, stderrFuture).join();
+
             int exitCode = p.waitFor();
             if (exitCode != 0) {
                 LOGGER.warn("exit code {}", exitCode);
