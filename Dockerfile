@@ -4,7 +4,7 @@ WORKDIR /app
 
 RUN jlink --add-modules java.base,java.sql,java.naming,java.xml,java.management,java.desktop,java.instrument,java.security.jgss,jdk.crypto.ec,jdk.localedata,java.rmi,java.net.http,jdk.zipfs,jdk.unsupported --include-locales en,sk-SK  --output jre
 
-FROM debian:buster-slim
+FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y curl tzdata git openssh-client apt-transport-https ca-certificates gnupg lsb-release \
  && curl -sL https://aka.ms/InstallAzureCLIDeb | bash \
